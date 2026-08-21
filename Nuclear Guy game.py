@@ -2,13 +2,17 @@ import pygame
 from sys import exit
 import os
 import random
+from level1 import GAME_MAP
 
 TILE_SIZE = 32
-GAME_WIDTH = 512
-GAME_HEIGHT = 512
+ROW_COUNT = 16
+COLUMN_COUNT = ROW_COUNT
+GAME_WIDTH = TILE_SIZE*COLUMN_COUNT
+GAME_HEIGHT = TILE_SIZE*ROW_COUNT
 
 PLAYER_X = GAME_WIDTH/2
 PLAYER_Y = GAME_HEIGHT/2
+
 PLAYER_WIDTH = 42
 PLAYER_HEIGHT = 48
 PLAYER_JUMP_WIDTH = 56
@@ -33,6 +37,9 @@ BOT_BULLET_WIDTH = 16
 BOT_BULLET_HEIGHT = 12
 BOT_BULLET_VELOCITY_X = 2
 BOT_BULLET_VELOCITY_Y = BOT_BULLET_VELOCITY_X
+BOT_VELOCITY_X = 2
+BOT_DETECTION_RANGE = TILE_SIZE*5
+BOT_STOP_DISTANCE = TILE_SIZE*2
 
 #item variables
 HEALTH_CAPSULE_HEAL = 5
@@ -61,12 +68,13 @@ player_image_shoot_left = load_image("ngshootleft.png", (PLAYER_SHOOT_WIDTH, PLA
 player_image_bullet = load_image("ngbullet.png", (PLAYER_BULLET_WIDTH, PLAYER_BULLET_HEIGHT))
 player_image_jump_shoot_right = load_image("ngjumpshootright.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
 player_image_jump_shoot_left = load_image("ngjumpshootleft.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
-player_image_dead = load_image("ngdead.png", (PLAYER_HEIGHT, PLAYER_WIDTH))
+player_image_electrocute = load_image("ngelectrocute.png", (56, 60))
+player_image_dead = load_image("ngdead.png", (46, 40))
 
 health_capsule_image = load_image("healthcapsule.png", (TILE_SIZE, TILE_SIZE))
 full_heal_image = load_image("fullheal.png", (TILE_SIZE, TILE_SIZE))
 
-floor_tile_image = load_image("maincitytiles.png", (TILE_SIZE, TILE_SIZE))
+floor_tile_image = load_image("maincitytiles.png", (TILE_SIZE, TILE_SIZE)) 
 build_tile_image = load_image("tilescityfg.png", (TILE_SIZE, TILE_SIZE))
 elec_transformer_image = load_image("electransformer.png", (TILE_SIZE, TILE_SIZE))
 
@@ -79,6 +87,9 @@ window = pygame.display.set_mode((GAME_WIDTH,GAME_HEIGHT))
 pygame.display.set_caption("Nuclear Guy")
 pygame.display.set_icon(player_image_right)
 clock = pygame.time.Clock()
+pygame.font.init()
+game_font = pygame.font.SysFont("Arial", 24)
+game_over = False
 
 #Custom event
 INVINCIBLE_END = pygame.USEREVENT + 0
@@ -104,27 +115,39 @@ class Player(pygame.Rect):
         self.direction = "right"
         self.jumping = False
         self.invincible = False
+        self.electrocuted = False
+        self.dead = False
         self.max_health = 30
         self.health = self.max_health
         self.shooting = False
         self.bullets = []
+        #self.score = 0
 
     def update_image(self):
-        if self.shooting and self.jumping:
+        if self.dead:
+            self.image = player_image_dead
+            
+        elif self.electrocuted:
+            self.image = player_image_electrocute
+            
+        elif self.shooting and self.jumping:
             if self.direction == "right":
                 self.image = player_image_jump_shoot_right
             elif self.direction == "left":
                 self.image = player_image_jump_shoot_left
+                
         elif self.shooting:
             if self.direction == "right":
                 self.image = player_image_shoot_right
             elif self.direction == "left":
                 self.image = player_image_shoot_left
+                
         elif self.jumping:
             if self.direction == "right":
                 self.image = player_image_jump_right
             elif self.direction == "left":
                 self.image = player_image_jump_left
+                
         else:
             if self.direction == "right":
                self.image = player_image_right
@@ -140,6 +163,10 @@ class Player(pygame.Rect):
             self.shooting = True
             self.bullets.append(Player.Bullet())
             pygame.time.set_timer(SHOOTING_END, 250, 1)
+
+    def die(self):
+        if not self.dead:
+            self.dead = True
         
 class Bot(pygame.Rect):
     class Bullet(pygame.Rect):
@@ -159,6 +186,7 @@ class Bot(pygame.Rect):
     def __init__(self, x, y):
         pygame.Rect.__init__(self, x, y, BOT_WIDTH, BOT_HEIGHT)
         self.image = bot_image_left
+        self.velocity_x = 0
         self.velocity_y = 0
         self.direction = "left"
         self.jumping = False
@@ -217,31 +245,53 @@ class Tile(pygame.Rect):
         pygame.Rect.__init__(self, x, y, TILE_SIZE, TILE_SIZE)
         self.image = image
 
+def append_tiles(map_code, tile):
+    if map_code < 0:
+        background_tiles.append(tile)
+    else:
+        tiles.append(tile)
+        
 def create_map():
-    for i in range(4):
-        tile = Tile(player.x + i*TILE_SIZE, player.y + TILE_SIZE*2, floor_tile_image)
-        tiles.append(tile)
-
-    for i in range(16):
-        tile = Tile(i*TILE_SIZE, player.y + TILE_SIZE*5, floor_tile_image)
-        tiles.append(tile)
-
-    for i in range(3):
-        tile = Tile(TILE_SIZE*3, (i+10)*TILE_SIZE, floor_tile_image)
-        tiles.append(tile)
-
-    for i in range(3):
-        bot = Bot(player.x + TILE_SIZE*(3+i*1.5), TILE_SIZE*6)
-        bots.append(bot)
-
-    #items
-    items.append(Item(player.x + TILE_SIZE * 5, TILE_SIZE * 4, "health"))
-    items.append(Item(player.x + TILE_SIZE * 10, TILE_SIZE * 4, "full_heal"))
+    for column in range(len(GAME_MAP[0])):
+        for row in range(len(GAME_MAP)):
+            map_code = GAME_MAP[row][column]
+            x = column * TILE_SIZE
+            y = row * TILE_SIZE
+            if map_code == 0:
+                continue
+            elif abs(map_code) == 1:
+                append_tiles(map_code, Tile(x, y, floor_tile_image))
+            elif abs(map_code) == 2:
+                append_tiles(map_code, Tile(x, y, build_tile_image))
+            elif map_code == 3:
+                hazards.append(Tile(x, y, elec_transformer_image))
+            elif map_code == 4:
+                bots.append(Bot(x, y))
+            elif map_code == 5:
+                items.append(Item(x, y, "health"))
+            elif map_code == 6:
+                items.append(Item(x, y, "full_heal"))
+                
+def reset_game():
+    global player, bots, bot_bullets, tiles, background_tiles,\
+         items, hazards, game_over  
+    player = Player()
+    #bot = Bot(player.x + TILE_SIZE*3, TILE_SIZE*6)
+    bots = []
+    bot_bullets = []
+    tiles = []
+    background_tiles = []
+    items = []
+    hazards = []
+    create_map()
+    game_over = False
 
 def check_tile_collision(character):
     for tile in tiles:
         if character.colliderect(tile):
             return tile
+        elif tile.x - character.x > GAME_WIDTH:
+            return None
     return None
 
 def check_tile_collision_x(character):
@@ -259,7 +309,7 @@ def check_tile_collision_y(character):
         if character.velocity_y < 0:
             character.y = tile.y + tile.height
         elif character.velocity_y > 0:
-            character.y = tile.y - player.height
+            character.y = tile.y - character.height
             character.jumping = False
         character.velocity_y = 0
 
@@ -271,30 +321,62 @@ def bot_drop_item(bot):
 
     elif roll <= FULL_HEAL_DROP_CHANCE + HEALTH_DROP_CHANCE:
         items.append(Item(bot.x, bot.y, "health"))
+        
+def move_player_x(velocity_x):
+    move_map_x(velocity_x)
+    tile = check_tile_collision(player)
+    if tile is not None:
+        move_map_x(-velocity_x)
+
+def move_map_x(velocity_x):
+    for tile in background_tiles:
+        tile.x += velocity_x
+        
+    for tile in tiles:
+        tile.x += velocity_x
+
+    for hazard in hazards:
+        hazard.x += velocity_x
+
+    for bot in  bots:
+        bot.x += velocity_x
+        for bullet in bot.bullets:
+            bullet.x += velocity_x
+            
+    for bullet in bot_bullets:
+        bullet.x += velocity_x
+            
+    for item in items:
+        item.x += velocity_x
 
 def move():
-    global bots
+    global bots, items, bot_bullets, game_over
     #x movement
-    if player.direction == "left" and player.velocity_x < 0:
-        player.velocity_x += FRICTION
-    elif player.direction == "right" and player.velocity_x > 0:
-        player.velocity_x -= FRICTION
-    else:
-        player.velocity_x = 0
+    #if player.direction == "left" and player.velocity_x < 0:
+        #player.velocity_x += FRICTION
+    #elif player.direction == "right" and player.velocity_x > 0:
+        #player.velocity_x -= FRICTION
+    #else:
+        #player.velocity_x = 0
 
-    player.x += player.velocity_x
-    if player.x < 0:
-        player.x = 0
-    elif player.x + player.width > GAME_WIDTH:
-        player.x = GAME_WIDTH - player.width
+    #player.x += player.velocity_x
+    #if player.x < 0:
+        #player.x = 0
+    #elif player.x + player.width > GAME_WIDTH:
+        #player.x = GAME_WIDTH - player.width
 
-    check_tile_collision_x(player)
+    #check_tile_collision_x(player)
 
     #y movement
     player.velocity_y += GRAVITY
     player.y += player.velocity_y
-
     check_tile_collision_y(player)
+
+    for hazard in hazards:
+        if player.colliderect(hazard):
+            player.electrocuted = True
+            player.health = 0
+            game_over = True
 
     #items
     for item in items[:]:
@@ -309,6 +391,7 @@ def move():
             if bot.health > 0 and not bullet.used and bullet.colliderect(bot):
                 bot.health -= 1
                 bullet.used = True
+                #player.score += 500
 
     player.bullets = [bullet for bullet in player.bullets if not bullet.used \
                       and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
@@ -317,15 +400,28 @@ def move():
     for bot in bots:
         if bot.health <= 0:
             bot_drop_item(bot)
+            bot_bullets.extend(bot.bullets)
 
     bots = [bot for bot in bots if bot.health > 0]
 
     #enemy y movement
     for bot in bots:
-        if player.x < bot.x:
-            bot.direction = "left"
+        distance = abs(player.centerx - bot.centerx)
+        if distance > BOT_DETECTION_RANGE:
+            bot.velocity_x = 0
+        elif distance > BOT_STOP_DISTANCE:
+            if player.centerx < bot.centerx:
+                bot.direction = "left"
+                bot.velocity_x = -BOT_VELOCITY_X
+            elif player.centerx > bot.centerx:
+                bot.direction = "right"
+                bot.velocity_x = BOT_VELOCITY_X
         else:
-            bot.direction = "right"
+            bot.velocity_x = 0
+
+        bot.x += bot.velocity_x
+
+        check_tile_collision_x(bot)
             
         bot.velocity_y += GRAVITY
         bot.y += bot.velocity_y
@@ -345,19 +441,53 @@ def move():
                 player.health -= 3
                 bullet.used = True
                 player.set_invincible()
+                if player.health <= 0:
+                    player.die()
+                    game_over = True
 
         bot.bullets = [bullet for bullet in bot.bullets if not bullet.used \
                        and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
-         
+
+    for bullet in bot_bullets:            
+        bullet.x += bullet.velocity_x
+        bullet.y += bullet.velocity_y
+        if not player.invincible and player.colliderect(bullet):
+            player.health -= 3
+            bullet.used = True
+            player.set_invincible()
+            if player.health <= 0:
+                player.die()
+                game_over = True
+
+    bot_bullets = [bullet for bullet in bot_bullets if not bullet.used \
+                   and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
+
+    if player.y > GAME_HEIGHT:
+        game_over = True
+    
 def draw():
     window.fill("blue")
     window.blit(background_image, (0, 0))
 
-    for tile in tiles:
+    for tile in background_tiles:
+        if tile.x > GAME_WIDTH:
+            break
         window.blit(tile.image, tile)
+
+    for tile in tiles:
+        if tile.x > GAME_WIDTH:
+            break
+        window.blit(tile.image, tile)
+
+    for hazard in hazards:
+        if hazard.x > GAME_WIDTH:
+            break
+        window.blit(hazard.image, hazard)
 
     #items
     for item in items:
+        if item.x > GAME_WIDTH:
+            break
         if not item.collected:
             window.blit(item.image, item)
     
@@ -368,20 +498,39 @@ def draw():
         window.blit(bullet.image, bullet)
     
     for bot in bots:
-        bot.update_image()
-        window.blit(bot.image, bot)
+        if bot.x <= GAME_WIDTH:
+            bot.update_image()
+            window.blit(bot.image, bot)
         for bullet in bot.bullets:
             window.blit(bullet.image, bullet)
 
+    for bullet in bot_bullets:
+        window.blit(bullet.image, bullet)
+
     pygame.draw.rect(window, "red", (TILE_SIZE, TILE_SIZE, 10 * player.max_health, 10))
     pygame.draw.rect(window, "green", (TILE_SIZE, TILE_SIZE, 10 * player.health, 10))
-   
+
+    #text_score = str(player.score)
+    #while len(text_score) < 7:
+        #text_score = "0" + text_score 
+    #text_surface = game_font.render(text_score, False, "white")
+    #window.blit(text_surface, (GAME_WIDTH/2, TILE_SIZE/2))
+
+    if game_over:
+        text_surface = game_font.render("GAME OVER", False, "white")
+        window.blit(text_surface, (GAME_WIDTH/8, GAME_HEIGHT/2))
+        text_surface = game_font.render("Press [Enter] to Restart", False, "white")
+        window.blit(text_surface, (GAME_WIDTH/8, GAME_HEIGHT/2 + TILE_SIZE))
+                                    
 #start game
 player = Player()
 #bot = Bot(player.x + TILE_SIZE*3, TILE_SIZE*6)
 bots = []
+bot_bullets = []
 tiles = []
+background_tiles = []
 items = []
+hazards = []
 create_map()
     
 while True:
@@ -396,24 +545,30 @@ while True:
             player.shooting = False
             
     keys = pygame.key.get_pressed()
+    if (keys[pygame.K_RETURN] or keys[pygame.K_KP_ENTER]) and game_over:
+        reset_game()
+        
     if (keys[pygame.K_UP] or keys[pygame.K_w]) and not player.jumping:
         player.velocity_y = PLAYER_VELOCITY_Y
         player.jumping = True
         
     if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-        player.velocity_x = -PLAYER_VELOCITY_X
+        #player.velocity_x = -PLAYER_VELOCITY_X
+        move_player_x(PLAYER_VELOCITY_X)
         player.direction = "left"
         
     if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-        player.velocity_x = PLAYER_VELOCITY_X
+        #player.velocity_x = PLAYER_VELOCITY_X
+        move_player_x(-PLAYER_VELOCITY_X)
         player.direction = "right"
 
-    if keys[pygame.K_x] or keys[pygame.K_SPACE]:
+    if keys[pygame.K_x] or keys[pygame.K_SPACE]: 
         player.set_shooting()
-    
-    move()   
-    draw()
-    pygame.display.update()
-    clock.tick(60)
+
+    if not game_over:
+        move()   
+        draw()
+        pygame.display.update()
+        clock.tick(60)
 
     
