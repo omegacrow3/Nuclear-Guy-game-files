@@ -1,17 +1,37 @@
 import pygame
 from sys import exit
 import os
+import sys
 import random
-from level1 import GAME_MAP
+from checkpoint import Checkpoint, CheckpointManager
+
+from level1 import GAME_MAP as LEVEL1_MAP
+from level2 import GAME_MAP as LEVEL2_MAP
+
+LEVELS = [LEVEL1_MAP, LEVEL2_MAP]
+
+current_level = 0
+GAME_MAP = LEVELS[current_level]
 
 TILE_SIZE = 32
 ROW_COUNT = 16
 COLUMN_COUNT = ROW_COUNT
 GAME_WIDTH = TILE_SIZE*COLUMN_COUNT
 GAME_HEIGHT = TILE_SIZE*ROW_COUNT
+game_surface = pygame.Surface((GAME_WIDTH, GAME_HEIGHT))
+window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+
+LEVEL_WIDTH = len(GAME_MAP[0]) * TILE_SIZE
+
+camera_x = 0
+
+CAMERA_LEFT = GAME_WIDTH * 0.40
+CAMERA_RIGHT = GAME_WIDTH * 0.50
 
 PLAYER_X = GAME_WIDTH/2
 PLAYER_Y = GAME_HEIGHT/2
+
+checkpoint_manager = CheckpointManager(PLAYER_X, PLAYER_Y)
 
 PLAYER_WIDTH = 42
 PLAYER_HEIGHT = 48
@@ -44,7 +64,7 @@ BOT_STOP_DISTANCE = TILE_SIZE*2
 #item variables
 HEALTH_CAPSULE_HEAL = 5
 
-FULL_HEAL_AOE_RADIUS = 150
+FULL_HEAL_AOE_RADIUS = TILE_SIZE*40
 FULL_HEAL_AOE_DAMAGE = 50
 
 # item drop chances
@@ -52,44 +72,63 @@ HEALTH_DROP_CHANCE = 30       # 30%
 FULL_HEAL_DROP_CHANCE = 5     # 5%
 
 #images
-def load_image(image_name, scale=None):
-    image = pygame.image.load(os.path.join("images", image_name))
-    if scale is not None:
-        image = pygame.transform.scale(image, scale)
+def resource_path(relative_path):
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.abspath(".")
+
+    return os.path.join(base_path, relative_path)
+
+def load_image(path, size=None):
+    image = pygame.image.load(resource_path(path))
+
+    if size is not None:
+        image = pygame.transform.scale(image, size)
+
     return image
 
-background_image = load_image("citybg1.png")
-player_image_right = load_image("NuclearGuyRight1.png", (PLAYER_WIDTH, PLAYER_HEIGHT))
-player_image_left = load_image("NuclearGuyLeft.png", (PLAYER_WIDTH, PLAYER_HEIGHT))
-player_image_jump_right = load_image("nuclearguyjump-right.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
-player_image_jump_left = load_image("nuclearguyjump-left.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
-player_image_shoot_right = load_image("ngshootright.png", (PLAYER_SHOOT_WIDTH, PLAYER_HEIGHT))
-player_image_shoot_left = load_image("ngshootleft.png", (PLAYER_SHOOT_WIDTH, PLAYER_HEIGHT))
-player_image_bullet = load_image("ngbullet.png", (PLAYER_BULLET_WIDTH, PLAYER_BULLET_HEIGHT))
-player_image_jump_shoot_right = load_image("ngjumpshootright.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
-player_image_jump_shoot_left = load_image("ngjumpshootleft.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
-player_image_electrocute = load_image("ngelectrocute.png", (56, 60))
-player_image_dead = load_image("ngdead.png", (46, 40))
+background_image = load_image("images/citybg1.png")
+player_image_right = load_image("images/NuclearGuyRight1.png", (PLAYER_WIDTH, PLAYER_HEIGHT))
+player_image_left = load_image("images/NuclearGuyLeft.png", (PLAYER_WIDTH, PLAYER_HEIGHT))
+player_image_jump_right = load_image("images/nuclearguyjump-right.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
+player_image_jump_left = load_image("images/nuclearguyjump-left.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
+player_image_shoot_right = load_image("images/ngshootright.png", (PLAYER_SHOOT_WIDTH, PLAYER_HEIGHT))
+player_image_shoot_left = load_image("images/ngshootleft.png", (PLAYER_SHOOT_WIDTH, PLAYER_HEIGHT))
+player_image_bullet = load_image("images/ngbullet.png", (PLAYER_BULLET_WIDTH, PLAYER_BULLET_HEIGHT))
+player_image_jump_shoot_right = load_image("images/ngjumpshootright.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
+player_image_jump_shoot_left = load_image("images/ngjumpshootleft.png", (PLAYER_JUMP_WIDTH, PLAYER_JUMP_HEIGHT))
+player_image_electrocute = load_image("images/ngelectrocute.png", (56, 60))
+player_image_dead = load_image("images/ngdead.png", (46, 40))
 
-health_capsule_image = load_image("healthcapsule.png", (TILE_SIZE, TILE_SIZE))
-full_heal_image = load_image("fullheal.png", (TILE_SIZE, TILE_SIZE))
+health_capsule_image = load_image("images/healthcapsule.png", (TILE_SIZE, TILE_SIZE))
+full_heal_image = load_image("images/fullheal.png", (TILE_SIZE, TILE_SIZE))
 
-floor_tile_image = load_image("maincitytiles.png", (TILE_SIZE, TILE_SIZE)) 
-build_tile_image = load_image("tilescityfg.png", (TILE_SIZE, TILE_SIZE))
-elec_transformer_image = load_image("electransformer.png", (TILE_SIZE, TILE_SIZE))
+floor_tile_image = load_image("images/maincitytiles.png", (TILE_SIZE, TILE_SIZE)) 
+build_tile_image = load_image("images/tilescityfg.png", (TILE_SIZE, TILE_SIZE))
+elec_transformer_image = load_image("images/electransformer.png", (TILE_SIZE, TILE_SIZE))
 
-bot_image_left = load_image("scumbot left.png", (BOT_WIDTH, BOT_HEIGHT))
-bot_image_right = load_image("scumbot right.png", (BOT_WIDTH, BOT_HEIGHT))
-bot_image_bullet = load_image("botbullet.png", (PLAYER_BULLET_WIDTH, PLAYER_BULLET_HEIGHT))
+bot_image_left = load_image("images/scumbot left.png", (BOT_WIDTH, BOT_HEIGHT))
+bot_image_right = load_image("images/scumbot right.png", (BOT_WIDTH, BOT_HEIGHT))
+bot_image_bullet = load_image("images/botbullet.png", (PLAYER_BULLET_WIDTH, PLAYER_BULLET_HEIGHT))
+
+checkpoint_image = load_image("images/checkpoint.png",(TILE_SIZE, TILE_SIZE))
 
 pygame.init()
-window = pygame.display.set_mode((GAME_WIDTH,GAME_HEIGHT))
+GAME_WIDTH = TILE_SIZE*COLUMN_COUNT
+GAME_HEIGHT = TILE_SIZE*ROW_COUNT
+game_surface = pygame.Surface((GAME_WIDTH, GAME_HEIGHT))
+window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 pygame.display.set_caption("Nuclear Guy")
 pygame.display.set_icon(player_image_right)
 clock = pygame.time.Clock()
 pygame.font.init()
-game_font = pygame.font.SysFont("Arial", 24)
+#game_font = pygame.font.SysFont("Arial", 24)
+game_font = pygame.font.Font("./edit-undo.brk.ttf", 30)
 game_over = False
+level_complete = False
+level_complete_start = 0
+LEVEL_COMPLETE_DELAY = 2000
 
 #Custom event
 INVINCIBLE_END = pygame.USEREVENT + 0
@@ -185,6 +224,7 @@ class Bot(pygame.Rect):
         
     def __init__(self, x, y):
         pygame.Rect.__init__(self, x, y, BOT_WIDTH, BOT_HEIGHT)
+        self.spawn_id = (x, y)
         self.image = bot_image_left
         self.velocity_x = 0
         self.velocity_y = 0
@@ -212,6 +252,7 @@ class Bot(pygame.Rect):
 class Item(pygame.Rect):
     def __init__(self, x, y, item_type):
         pygame.Rect.__init__(self, x, y, TILE_SIZE, TILE_SIZE)
+        self.spawn_id = (x, y, item_type)
 
         self.item_type = item_type
         self.collected = False
@@ -252,6 +293,9 @@ def append_tiles(map_code, tile):
         tiles.append(tile)
         
 def create_map():
+    global bots, items, tiles, background_tiles
+    global hazards, checkpoints
+    global all_bots, all_items
     for column in range(len(GAME_MAP[0])):
         for row in range(len(GAME_MAP)):
             map_code = GAME_MAP[row][column]
@@ -266,16 +310,25 @@ def create_map():
             elif map_code == 3:
                 hazards.append(Tile(x, y, elec_transformer_image))
             elif map_code == 4:
-                bots.append(Bot(x, y))
+                bot = Bot(x, y)
+                bots.append(bot)
+                all_bots.append(bot)
             elif map_code == 5:
-                items.append(Item(x, y, "health"))
+                item = Item(x, y, "health")
+                items.append(item)
+                all_items.append(item)
             elif map_code == 6:
-                items.append(Item(x, y, "full_heal"))
+                items = Item(x, y, "full_heal")
+                items.append(item)
+                all_items.append(item)
+            elif map_code == 7:
+                checkpoints.append(Checkpoint(x, y, TILE_SIZE, checkpoint_image))
                 
 def reset_game():
     global player, bots, bot_bullets, tiles, background_tiles,\
-         items, hazards, game_over  
-    player = Player()
+         items, hazards, game_over, camera_x, all_bots, all_items
+
+    camera_x = 0
     #bot = Bot(player.x + TILE_SIZE*3, TILE_SIZE*6)
     bots = []
     bot_bullets = []
@@ -283,8 +336,47 @@ def reset_game():
     background_tiles = []
     items = []
     hazards = []
+    checkpoints = []
+    all_bots = []
+    all_items = []
     create_map()
+    checkpoint_manager.restore_state(bots, items)
+    player = Player()
+    player.x = checkpoint_manager.x
+    player.y = checkpoint_manager.y
     game_over = False
+
+def load_next_level():
+    global current_level, GAME_MAP, LEVEL_WIDTH, camera_x
+    global player, bots, bot_bullets, tiles, background_tiles
+    global items, hazards, game_over, level_complete, all_bots, all_items, checkpoints
+
+    current_level += 1
+
+    if current_level >= len(LEVELS):
+        current_level = 0
+
+    GAME_MAP = LEVELS[current_level]
+
+    LEVEL_WIDTH = len(GAME_MAP[0])*TILE_SIZE
+
+    camera_x = 0
+
+    checkpoint_manager.reset_for_new_level(PLAYER_X, PLAYER_Y)
+
+    bots = []
+    bot_bullets = []
+    tiles = []
+    background_tiles = []
+    items = []
+    hazards = []
+    checkpoints = []
+    all_bots = []
+    all_items = []
+    create_map()
+    player = Player()
+    game_over = False
+    level_complete = False
 
 def check_tile_collision(character):
     for tile in tiles:
@@ -321,33 +413,69 @@ def bot_drop_item(bot):
 
     elif roll <= FULL_HEAL_DROP_CHANCE + HEALTH_DROP_CHANCE:
         items.append(Item(bot.x, bot.y, "health"))
+
+def complete_level():
+    global level_complete, level_complete_start
+
+    if not level_complete:
+        level_complete = True
+        level_complete_start = pygame.time.get_ticks()
         
 def move_player_x(velocity_x):
-    move_map_x(velocity_x)
-    tile = check_tile_collision(player)
-    if tile is not None:
-        move_map_x(-velocity_x)
+    # Save movement direction for collision detection
+    player.velocity_x = velocity_x
+    # Move Nuclear Guy in WORLD coordinates
+    player.x += player.velocity_x
+    # Check horizontal collision with platforms
+    check_tile_collision_x(player)
+    # Keep player inside the level
+    if player.x < 0:
+        player.x = 0
+    elif player.x + player.width >= LEVEL_WIDTH:
+        complete_level()
 
-def move_map_x(velocity_x):
-    for tile in background_tiles:
-        tile.x += velocity_x
+    # Stop horizontal movement after this frame
+    player.velocity_x = 0
+
+def update_camera():
+    global camera_x
+
+    # Player's horizontal position on the screen
+    player_screen_x = player.centerx - camera_x
+    # Move camera right
+    if player_screen_x > CAMERA_RIGHT:
+        camera_x = player.centerx - CAMERA_RIGHT
+    # Move camera left
+    elif player_screen_x < CAMERA_LEFT:
+        camera_x = player.centerx - CAMERA_LEFT
+    # Don't show space before the start of the level
+    if camera_x < 0:
+        camera_x = 0
+    # Don't scroll past the end of the level
+    max_camera_x = max(0, LEVEL_WIDTH - GAME_WIDTH)
+    if camera_x > max_camera_x:
+        camera_x = max_camera_x
         
-    for tile in tiles:
-        tile.x += velocity_x
+#def move_map_x(velocity_x):
+    #for tile in background_tiles:
+        #tile.x += velocity_x
+        
+    #for tile in tiles:
+        #tile.x += velocity_x
 
-    for hazard in hazards:
-        hazard.x += velocity_x
+    #for hazard in hazards:
+        #hazard.x += velocity_x
 
-    for bot in  bots:
-        bot.x += velocity_x
-        for bullet in bot.bullets:
-            bullet.x += velocity_x
+    #for bot in  bots:
+        #bot.x += velocity_x
+        #for bullet in bot.bullets:
+            #bullet.x += velocity_x
             
-    for bullet in bot_bullets:
-        bullet.x += velocity_x
+    #for bullet in bot_bullets:
+        #bullet.x += velocity_x
             
-    for item in items:
-        item.x += velocity_x
+    #for item in items:
+        #item.x += velocity_x
 
 def move():
     global bots, items, bot_bullets, game_over
@@ -394,7 +522,7 @@ def move():
                 #player.score += 500
 
     player.bullets = [bullet for bullet in player.bullets if not bullet.used \
-                      and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
+                      and bullet.x + bullet.width > 0 and bullet.x < LEVEL_WIDTH]
 
     #check for dead bots and drop items
     for bot in bots:
@@ -446,7 +574,7 @@ def move():
                     game_over = True
 
         bot.bullets = [bullet for bullet in bot.bullets if not bullet.used \
-                       and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
+                       and bullet.x + bullet.width > 0 and bullet.x < LEVEL_WIDTH]
 
     for bullet in bot_bullets:            
         bullet.x += bullet.velocity_x
@@ -460,68 +588,124 @@ def move():
                 game_over = True
 
     bot_bullets = [bullet for bullet in bot_bullets if not bullet.used \
-                   and bullet.x + bullet.width > 0 and bullet.x < GAME_WIDTH]
+                   and bullet.x + bullet.width > 0 and bullet.x < LEVEL_WIDTH]
+
+    for checkpoint in checkpoints:
+        if player.colliderect(checkpoint):
+            checkpoint_manager.activate(checkpoint, PLAYER_HEIGHT, all_bots, all_items)
 
     if player.y > GAME_HEIGHT:
         game_over = True
+        
+def draw_scaled():
+    window_width, window_height = window.get_size()
+
+    scale = min(window_width / GAME_WIDTH, window_height / GAME_HEIGHT)
+    scaled_width = int(GAME_WIDTH * scale)
+    scaled_height = int(GAME_HEIGHT * scale)
+    scaled_game = pygame.transform.scale(game_surface, (scaled_width, scaled_height))
+    x = (window_width - scaled_width) // 2
+    y = (window_height - scaled_height) // 2
+    window.fill("black")
+    window.blit(scaled_game, (x, y))
     
 def draw():
-    window.fill("blue")
-    window.blit(background_image, (0, 0))
-
+    game_surface.fill("blue")
+    game_surface.blit(background_image, (0, 0))
     for tile in background_tiles:
-        if tile.x > GAME_WIDTH:
-            break
-        window.blit(tile.image, tile)
+        screen_x = tile.x - camera_x
+        if screen_x + tile.width < 0:
+            continue
+        if screen_x > GAME_WIDTH:
+            continue
+        game_surface.blit(tile.image,(screen_x, tile.y))
 
     for tile in tiles:
-        if tile.x > GAME_WIDTH:
-            break
-        window.blit(tile.image, tile)
+        screen_x = tile.x - camera_x
+        if screen_x + tile.width < 0:
+            continue
+        if screen_x > GAME_WIDTH:
+            continue
+        game_surface.blit(tile.image,(screen_x, tile.y))
 
     for hazard in hazards:
-        if hazard.x > GAME_WIDTH:
-            break
-        window.blit(hazard.image, hazard)
+        screen_x = hazard.x - camera_x
+        if screen_x + hazard.width < 0:
+            continue
+        if screen_x > GAME_WIDTH:
+            continue
+        game_surface.blit(hazard.image,(screen_x, hazard.y))
 
-    #items
     for item in items:
-        if item.x > GAME_WIDTH:
-            break
         if not item.collected:
-            window.blit(item.image, item)
-    
+            screen_x = item.x - camera_x
+            if screen_x + item.width >= 0 and screen_x <= GAME_WIDTH:
+                game_surface.blit(item.image,(screen_x, item.y))
+
     player.update_image()
-    window.blit(player.image, player)
+    player_screen_x = player.x - camera_x
+    game_surface.blit(player.image,(player_screen_x, player.y))
 
     for bullet in player.bullets:
-        window.blit(bullet.image, bullet)
-    
+        bullet_screen_x = bullet.x - camera_x
+        if bullet_screen_x + bullet.width >= 0 and bullet_screen_x <= GAME_WIDTH:
+            game_surface.blit(bullet.image,(bullet_screen_x, bullet.y))
+
     for bot in bots:
-        if bot.x <= GAME_WIDTH:
-            bot.update_image()
-            window.blit(bot.image, bot)
+        bot_screen_x = bot.x - camera_x
+        if bot_screen_x + bot.width < 0:
+            continue
+        if bot_screen_x > GAME_WIDTH:
+            continue
+        bot.update_image()
+        game_surface.blit(bot.image,(bot_screen_x, bot.y))
+
         for bullet in bot.bullets:
-            window.blit(bullet.image, bullet)
+            bullet_screen_x = bullet.x - camera_x
+            if bullet_screen_x + bullet.width >= 0 and bullet_screen_x <= GAME_WIDTH:
+                game_surface.blit(bullet.image,(bullet_screen_x, bullet.y))
 
     for bullet in bot_bullets:
-        window.blit(bullet.image, bullet)
+        bullet_screen_x = bullet.x - camera_x
+        if bullet_screen_x + bullet.width >= 0 and bullet_screen_x <= GAME_WIDTH:
+            game_surface.blit(bullet.image,(bullet_screen_x, bullet.y))
 
-    pygame.draw.rect(window, "red", (TILE_SIZE, TILE_SIZE, 10 * player.max_health, 10))
-    pygame.draw.rect(window, "green", (TILE_SIZE, TILE_SIZE, 10 * player.health, 10))
-
+    pygame.draw.rect(game_surface, "red", (TILE_SIZE, TILE_SIZE, 10 * player.max_health, 10))
+    pygame.draw.rect(game_surface,"green", (TILE_SIZE, TILE_SIZE, 10 * player.health, 10))
+    
     #text_score = str(player.score)
     #while len(text_score) < 7:
         #text_score = "0" + text_score 
     #text_surface = game_font.render(text_score, False, "white")
-    #window.blit(text_surface, (GAME_WIDTH/2, TILE_SIZE/2))
+    #game_surface.blit(text_surface, (GAME_WIDTH/2, TILE_SIZE/2))
 
     if game_over:
         text_surface = game_font.render("GAME OVER", False, "white")
-        window.blit(text_surface, (GAME_WIDTH/8, GAME_HEIGHT/2))
+        game_surface.blit(text_surface, (GAME_WIDTH/4 + 64, GAME_HEIGHT/4))
         text_surface = game_font.render("Press [Enter] to Restart", False, "white")
-        window.blit(text_surface, (GAME_WIDTH/8, GAME_HEIGHT/2 + TILE_SIZE))
-                                    
+        game_surface.blit(text_surface, (GAME_WIDTH/4 - 32, GAME_HEIGHT/4 + TILE_SIZE))
+
+    if level_complete:
+        level_number = current_level + 1
+
+        text_surface = game_font.render(f"LEVEL {level_number} COMPLETE", False, "white")
+        text_rect = text_surface.get_rect(center = (GAME_WIDTH // 2, GAME_HEIGHT // 2))
+        game_surface.blit(text_surface, text_rect)
+
+    if checkpoint_manager.message_visible:
+        text_surface = game_font.render("CHECKPOINT REACHED", False, "white")
+        text_rect = text_surface.get_rect(center = (GAME_WIDTH // 2, GAME_HEIGHT // 4))
+        game_surface.blit(text_surface, text_rect)
+
+    for checkpoint in checkpoints:
+        screen_x = checkpoint.x - camera_x
+        if screen_x + checkpoint.width >= 0 and screen_x <= GAME_WIDTH:
+            game_surface.blit(checkpoint.image,(screen_x, checkpoint.y))
+
+    scaled_game = pygame.transform.scale(game_surface, window.get_size())
+    window.blit(scaled_game, (0, 0))
+    draw_scaled()
+    
 #start game
 player = Player()
 #bot = Bot(player.x + TILE_SIZE*3, TILE_SIZE*6)
@@ -531,6 +715,9 @@ tiles = []
 background_tiles = []
 items = []
 hazards = []
+checkpoints = []
+all_bots = []
+all_items = []
 create_map()
     
 while True:
@@ -545,28 +732,40 @@ while True:
             player.shooting = False
             
     keys = pygame.key.get_pressed()
+    
     if (keys[pygame.K_RETURN] or keys[pygame.K_KP_ENTER]) and game_over:
         reset_game()
-        
-    if (keys[pygame.K_UP] or keys[pygame.K_w]) and not player.jumping:
-        player.velocity_y = PLAYER_VELOCITY_Y
-        player.jumping = True
-        
-    if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-        #player.velocity_x = -PLAYER_VELOCITY_X
-        move_player_x(PLAYER_VELOCITY_X)
-        player.direction = "left"
-        
-    if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-        #player.velocity_x = PLAYER_VELOCITY_X
-        move_player_x(-PLAYER_VELOCITY_X)
-        player.direction = "right"
 
-    if keys[pygame.K_x] or keys[pygame.K_SPACE]: 
-        player.set_shooting()
+    if not level_complete and not game_over:
+            
+        if (keys[pygame.K_UP] or keys[pygame.K_w]) and not player.jumping:
+            player.velocity_y = PLAYER_VELOCITY_Y
+            player.jumping = True
+            
+        if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+            move_player_x(-PLAYER_VELOCITY_X)
+            player.direction = "left"
+
+        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+            move_player_x(PLAYER_VELOCITY_X)
+            player.direction = "right"
+
+        if keys[pygame.K_x] or keys[pygame.K_SPACE]: 
+            player.set_shooting()
 
     if not game_over:
-        move()   
+        if not level_complete:
+            move()
+            update_camera()
+
+        else:
+            current_time = pygame.time.get_ticks()
+
+            if current_time - level_complete_start >= LEVEL_COMPLETE_DELAY:
+                load_next_level()
+
+        checkpoint_manager.update()
+                
         draw()
         pygame.display.update()
         clock.tick(60)
